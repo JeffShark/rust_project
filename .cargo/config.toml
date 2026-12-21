@@ -1,0 +1,4 @@
+# 本机项目路径包含中文，MinGW 链接器（ld.exe）在非 ASCII 路径下会找不到目标文件，
+# 因此把构建产物放到仓库外的纯 ASCII 路径下；不改变源码和交付物位置。
+[build]
+target-dir = "../../rust_target"
