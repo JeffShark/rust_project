@@ -1,0 +1,11 @@
+[package]
+name = "experiment-m1"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "src/lib.rs"
+
+[[test]]
+name = "task"
+path = "../../../tests/m1.rs"
