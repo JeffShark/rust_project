@@ -1,4 +1,5 @@
-use crate::model::{ErrorRecord, FileEntry};
+use crate::index::IndexRecord;
+use crate::model::{ErrorRecord, FileEntry, RecordState};
 use std::fs;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -24,8 +25,32 @@ pub struct ContentReport {
 /// 扩展功能：按行做区分大小写的子串搜索。
 /// 先完整读取并验证 UTF-8，避免输出部分结果后才发现文件编码无效。
 pub fn search_content(root: &std::path::Path, files: &[FileEntry], needle: &str) -> ContentReport {
+    search_files(root, files.iter(), needle)
+}
+
+/// 第二阶段入口：只搜索本次确认存在（Confirmed）的记录，待核验记录直接跳过不读取。
+pub fn search_confirmed(
+    root: &std::path::Path,
+    records: &[IndexRecord],
+    needle: &str,
+) -> ContentReport {
+    search_files(
+        root,
+        records
+            .iter()
+            .filter(|record| record.state == RecordState::Confirmed)
+            .map(|record| &record.entry),
+        needle,
+    )
+}
+
+fn search_files<'a>(
+    root: &std::path::Path,
+    files: impl Iterator<Item = &'a FileEntry>,
+    needle: &str,
+) -> ContentReport {
     let mut report = ContentReport::default();
-    let mut sorted: Vec<_> = files.iter().collect();
+    let mut sorted: Vec<_> = files.collect();
     sorted.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
 
     for file in sorted {
@@ -74,6 +99,7 @@ pub fn search_content(root: &std::path::Path, files: &[FileEntry], needle: &str)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::AnalysisState;
 
     fn entry(path: &str) -> FileEntry {
         FileEntry {
@@ -103,5 +129,20 @@ mod tests {
         assert_eq!(report.matches[1].line, 3);
         assert_eq!(report.skipped.len(), 2);
         assert!(report.errors.is_empty());
+    }
+
+    #[test]
+    fn confirmed_search_ignores_pending_records() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(temp.path().join("ok.txt"), b"needle\n").unwrap();
+        fs::write(temp.path().join("pending.txt"), b"needle\n").unwrap();
+        let mut pending = IndexRecord::confirmed(entry("pending.txt"));
+        pending.state = RecordState::Pending;
+        pending.analysis = AnalysisState::Incomplete;
+        let records = vec![IndexRecord::confirmed(entry("ok.txt")), pending];
+
+        let report = search_confirmed(temp.path(), &records, "needle");
+        assert_eq!(report.matches.len(), 1);
+        assert_eq!(report.matches[0].path, "ok.txt");
     }
 }
